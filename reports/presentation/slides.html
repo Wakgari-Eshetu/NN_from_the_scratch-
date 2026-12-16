@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Neural Network from Scratch — Presentation</title>
+<style>
+  @page { size: A4 landscape; margin: 0; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; color: #111; }
+  .slide { width: 297mm; height: 209mm; box-sizing: border-box; padding: 11mm 16mm; page-break-after: always; position: relative; overflow: hidden; }
+  .slide:last-child { page-break-after: auto; }
+  h1 { font-size: 30pt; margin: 0 0 6px 0; }
+  h2 { font-size: 19pt; margin: 0 0 7px 0; border-bottom: 2px solid #2b6cb0; padding-bottom: 4px; color: #1a365d; }
+  p, li { font-size: 13pt; line-height: 1.32; }
+  ul { margin: 4px 0 0 20px; }
+  table { border-collapse: collapse; font-size: 11.5pt; margin: 6px 0; }
+  th, td { border: 1px solid #aaa; padding: 4px 10px; text-align: left; }
+  th { background: #eef2f7; }
+  .two { display: flex; gap: 18px; align-items: center; }
+  .two > div { flex: 1; }
+  img { max-width: 100%; max-height: 90mm; }
+  .small { font-size: 11pt; color: #444; }
+  .foot { position: absolute; bottom: 7mm; right: 18mm; font-size: 10pt; color: #666; }
+  .center { text-align: center; margin-top: 45mm; }
+  .box { background: #f1f5f9; border-left: 5px solid #2b6cb0; padding: 6px 12px; margin: 8px 0; font-size: 12.5pt; }
+  .eq { font-family: "Cambria Math", Georgia, serif; font-style: italic; font-size: 14pt; }
+</style>
+</head>
+<body>
+
+<div class="slide">
+  <div class="center">
+    <h1>Neural Network from Scratch</h1>
+    <p style="font-size:18pt">and Comparison with Spiking Neural Networks</p>
+    <p style="font-size:15pt; color:#444">MNIST digit classification with NumPy only</p>
+    <p style="font-size:12pt; color:#666; margin-top:30mm">Data → Baseline → ANN → Backprop → Gradient check → Optimizers → Experiments → Evaluation → SNN</p>
+  </div>
+</div>
+
+<div class="slide">
+  <h2>1. Goal and Pipeline</h2>
+  <ul>
+    <li>Build a complete neural network pipeline <b>without</b> PyTorch, TensorFlow, JAX or Keras.</li>
+    <li>Allowed: NumPy, Matplotlib, standard dataset loaders.</li>
+    <li>Stages: load → split → normalize → baseline → ANN → loss/backprop → gradient check → optimizers → experiments → test evaluation → SNN comparison.</li>
+    <li>Test set is kept unseen until the final evaluation.</li>
+  </ul>
+  <div class="box">Respect the order: each stage needs the previous one. Check gradients before trusting training.</div>
+</div>
+
+<div class="slide">
+  <h2>2. Data and Preprocessing</h2>
+  <ul>
+    <li>MNIST: 60,000 train + 10,000 test images, 28×28 = 784 pixels, 10 classes.</li>
+    <li>Split: 50,000 train / 10,000 validation, fixed seed 42.</li>
+    <li>Scale pixels to [0,1], center and normalize: <span class="eq">x̂ = (x/255 − μ) / σ</span>.</li>
+    <li>μ and σ are computed on the <b>training set only</b> and reused for val and test.</li>
+  </ul>
+  <div class="box">Result: train mean ≈ 0, std ≈ 0.95. No information leaks from val or test.</div>
+</div>
+
+<div class="slide">
+  <h2>3. Linear Classifier Baseline</h2>
+  <ul>
+    <li>One layer: <span class="eq">z = XW + b</span>, softmax, cross-entropy.</li>
+    <li>Mini-batch SGD: lr 0.1, batch 128, 3 epochs, small L2 (0.001).</li>
+    <li>Val accuracy reaches 0.9160, <b>test accuracy 0.9220</b>.</li>
+    <li>It can only draw a linear boundary per class, so hard digits fail.</li>
+  </ul>
+  <div class="box">Baseline to beat: 0.922 test accuracy.</div>
+</div>
+
+<div class="slide">
+  <h2>4. Neural Network Architecture</h2>
+  <div class="two">
+    <div>
+      <ul>
+        <li>784 → 128 → 64 → 10, ReLU between hidden layers.</li>
+        <li>986 neurons, <b>109,386 parameters</b>.</li>
+        <li>Linear layer: <span class="eq">Z = XW + b</span>.</li>
+        <li>ReLU, sigmoid, tanh implemented with forward and backward.</li>
+      </ul>
+    </div>
+    <div>
+      <table>
+        <tr><th>Activation</th><th>Derivative</th></tr>
+        <tr><td>ReLU</td><td>1 if x &gt; 0 else 0</td></tr>
+        <tr><td>Sigmoid</td><td>σ(x)(1 − σ(x))</td></tr>
+        <tr><td>Tanh</td><td>1 − tanh²(x)</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="slide">
+  <h2>5. Loss and Backpropagation</h2>
+  <ul>
+    <li>Softmax + cross-entropy, plus L2: <span class="eq">L = −(1/B) Σ log p + (λ/2) Σ W²</span>.</li>
+    <li>Clean gradient: <span class="eq">dZ = (P − onehot(y)) / B</span>.</li>
+    <li>Linear backward: <span class="eq">dX = dZ·Wᵀ</span>, <span class="eq">dW = Xᵀ·dZ + λW</span>, <span class="eq">db = Σ dZ</span>.</li>
+    <li>Activation backward: multiply by <span class="eq">f′(Z)</span>.</li>
+  </ul>
+  <div class="box">Gradient check (centered finite difference, ε = 1e−5): max relative error ReLU 3.05e−08, Sigmoid 1.50e−08, Tanh 1.67e−09. Correct!</div>
+</div>
+
+<div class="slide">
+  <h2>6. Optimizers and Regularization</h2>
+  <div class="two">
+    <div>
+      <table>
+        <tr><th>Optimizer</th><th>Val acc</th></tr>
+        <tr><td>SGD</td><td>0.9109</td></tr>
+        <tr><td>Momentum</td><td>0.9315</td></tr>
+        <tr><td>Nesterov</td><td>0.9365</td></tr>
+        <tr><td><b>Adam (chosen)</b></td><td>0.9351 (lowest loss)</td></tr>
+      </table>
+    </div>
+    <div>
+      <table>
+        <tr><th>L2 λ</th><th>Val acc</th><th>Gap</th></tr>
+        <tr><td>0</td><td>0.9400</td><td>0.0543</td></tr>
+        <tr><td><b>1e−3 (chosen)</b></td><td><b>0.9416</b></td><td>0.0513</td></tr>
+        <tr><td>1e−2</td><td>0.9406</td><td>0.0345</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="box">SGD is slowest. Momentum/Nesterov add velocity. Adam gives the lowest validation loss. L2 1e−3 reduces the gap without hurting accuracy.</div>
+</div>
+
+<div class="slide">
+  <h2>7. Initialization and Activation Results</h2>
+  <div class="two">
+    <div>
+      <table>
+        <tr><th>Init</th><th>Val acc</th></tr>
+        <tr><td>zero</td><td>0.1148</td></tr>
+        <tr><td>small</td><td>0.9263</td></tr>
+        <tr><td><b>xavier (chosen)</b></td><td><b>0.9351</b></td></tr>
+        <tr><td>he</td><td>0.9320</td></tr>
+      </table>
+    </div>
+    <div>
+      <table>
+        <tr><th>Activation</th><th>Val acc</th></tr>
+        <tr><td><b>relu (chosen)</b></td><td><b>0.9351</b></td></tr>
+        <tr><td>tanh</td><td>0.9203</td></tr>
+        <tr><td>sigmoid</td><td>0.8958</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="box">Zero init fails (symmetry never breaks). Small init shrinks activations. Sigmoid vanishes because its derivative ≤ 0.25.</div>
+</div>
+
+<div class="slide">
+  <h2>8. Hyperparameter Findings</h2>
+  <table>
+    <tr><th>Setting</th><th>Values tried</th><th>Val accuracy</th><th>Finding</th></tr>
+    <tr><td>Learning rate</td><td>1e−4 / 1e−3 / 1e−2</td><td>0.7889 / <b>0.9282</b> / 0.9167</td><td>Too small slow, too large unstable</td></tr>
+    <tr><td>Batch size</td><td>32 / 128 / 512</td><td>0.9278 / <b>0.9282</b> / 0.8953</td><td>128 best trade-off</td></tr>
+    <tr><td>Network size</td><td>64 / 128−64 / 256−128</td><td>0.9178 / 0.9282 / <b>0.9361</b></td><td>Wider is better but 2× slower</td></tr>
+  </table>
+  <div class="box">Chosen: Adam lr 0.001, batch 128, network 784−128−64−10, L2 1e−3, 8 epochs.</div>
+</div>
+
+<div class="slide">
+  <h2>9. Final Model Results</h2>
+  <div class="two">
+    <div>
+      <table>
+        <tr><th>Model</th><th>Test acc</th></tr>
+        <tr><td>Linear baseline</td><td>0.9220</td></tr>
+        <tr><td><b>ANN 784−128−64−10</b></td><td><b>0.9698</b></td></tr>
+      </table>
+      <ul>
+        <li>Validation accuracy: 0.9706</li>
+        <li>Test loss: 0.1099</li>
+        <li>Train time: 46.9 s on CPU</li>
+        <li>Train−val gap is small: no strong overfitting</li>
+        <li>Lowest recall on classes 5 and 8 (0.955)</li>
+      </ul>
+    </div>
+    <div>
+      <img src="../../visualizations/loss_curves/final_loss.png">
+      <img src="../../visualizations/accuracy_curves/final_accuracy.png">
+    </div>
+  </div>
+</div>
+
+<div class="slide">
+  <h2>10. Spiking Neural Network: Encoding and LIF Neuron</h2>
+  <ul>
+    <li><b>Rate coding:</b> each pixel x ∈ [0,1] fires a spike at each step with probability x. Shape T × 784.</li>
+    <li><b>3 S's:</b> spike-based, sparse, spatio-temporal.</li>
+    <li><b>LIF = parallel RC circuit:</b> τ = R·C; <span class="eq">dV/dt = −V/(RC) + I/C</span>.</li>
+    <li><b>Discrete update:</b> β = exp(−Δt/τ), <span class="eq">V[t] = β·V[t−1] + I[t]</span>; fire if V ≥ θ, then V ← V − θ.</li>
+    <li>Our values: τ = 2, Δt = 1 → β ≈ 0.6065, θ = 1.</li>
+  </ul>
+  <div class="box">ANN neuron: stateless f(Wx+b). SNN neuron: stateful membrane V with leak, threshold and reset.</div>
+</div>
+
+<div class="slide">
+  <h2>11. Surrogate Gradients, BPTT and ANN vs SNN</h2>
+  <ul>
+    <li>Spike is a step function: derivative is 0 everywhere → normal backprop fails.</li>
+    <li><b>Surrogate gradient:</b> keep the real spike forward, use smooth shape backward: <span class="eq">s′(V) ≈ 1/(1 + α|V − θ|)²</span>, α = 2.</li>
+    <li><b>BPTT:</b> unroll over T steps and pass gradient back in time: <span class="eq">dM[t] = dS[t]·sg + dR·(1 − θ·sg)</span>.</li>
+  </ul>
+  <table>
+    <tr><th>Aspect</th><th>ANN</th><th>SNN</th></tr>
+    <tr><td>Input</td><td>Static pixels</td><td>Spikes over time</td></tr>
+    <tr><td>Neuron state</td><td>Stateless</td><td>Membrane potential V</td></tr>
+    <tr><td>Forward pass</td><td>One pass</td><td>T time steps</td></tr>
+    <tr><td>Score</td><td>Softmax probabilities</td><td>Spike counts</td></tr>
+    <tr><td>Training</td><td>Exact backprop, Adam</td><td>BPTT + surrogate, SGD</td></tr>
+    <tr><td>Test acc</td><td>0.9698 (50k train)</td><td>about 0.86 (5k train)</td></tr>
+  </table>
+</div>
+
+<div class="slide">
+  <h2>12. Takeaways</h2>
+  <ul>
+    <li>Built the full pipeline with NumPy only; every gradient verified numerically to about 1e−8.</li>
+    <li>Baseline 0.922 → final ANN 0.9698 test accuracy (109,386 parameters, 47 s training).</li>
+    <li>Choices backed by experiments: Xavier init, ReLU, Adam lr 0.001, batch 128, L2 1e−3.</li>
+    <li>SNN learns from spikes with surrogate gradient + BPTT and reaches about 0.86 with 10× less data.</li>
+    <li>SNNs trade exact gradients for sparse, event-driven, low-energy computation.</li>
+  </ul>
+  <div class="box">Questions?</div>
+</div>
+
+</body>
+</html>

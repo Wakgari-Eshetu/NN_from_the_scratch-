@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Neural Network from Scratch — Technical Report</title>
+<style>
+  @page { size: A4; margin: 11mm 13mm; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 9.6pt; line-height: 1.35; color: #111; margin: 0; }
+  h1 { font-size: 16pt; margin: 0 0 2px 0; }
+  h2 { font-size: 11.5pt; margin: 12px 0 4px 0; border-bottom: 1px solid #999; padding-bottom: 1px; }
+  h3 { font-size: 10pt; margin: 8px 0 2px 0; }
+  p { margin: 3px 0; }
+  .sub { color: #555; font-size: 9pt; margin-bottom: 8px; }
+  table { border-collapse: collapse; width: 100%; margin: 4px 0 6px 0; font-size: 8.6pt; }
+  th, td { border: 1px solid #bbb; padding: 2px 5px; text-align: left; }
+  th { background: #eef1f5; }
+  .two { display: flex; gap: 12px; }
+  .two > div { flex: 1; }
+  figure { margin: 4px 0; text-align: center; }
+  figure img { max-width: 88%; }
+  figcaption { font-size: 8pt; color: #444; }
+  .eq { font-family: "Cambria Math", Georgia, serif; font-style: italic; }
+  ul { margin: 2px 0 4px 16px; padding: 0; }
+  li { margin: 1px 0; }
+  .pagebreak { page-break-before: always; }
+  .small { font-size: 8.4pt; color: #333; }
+</style>
+</head>
+<body>
+
+<h1>Neural Network from Scratch and Comparison with Spiking Neural Networks</h1>
+<div class="sub">Technical Report &nbsp;|&nbsp; MNIST classification with NumPy only &nbsp;|&nbsp; Code, notebooks and experiments in this repository</div>
+
+<h2>1. Objective and Scope</h2>
+<p>We implement, train and evaluate a complete multi-layer neural network pipeline for MNIST digit classification using Python and NumPy only. No deep learning or automatic differentiation library is used for the model, loss, backpropagation or optimizers. The pipeline includes preprocessing, a linear baseline, a fully connected network, analytical backpropagation, a numerical gradient check, four optimizers, L2 regularization, hyperparameter sweeps, and final test evaluation. We then study a Spiking Neural Network (SNN): spike encoding, the Leaky Integrate-and-Fire (LIF) neuron, its RC-circuit model, and training with surrogate gradients and backpropagation through time (BPTT).</p>
+
+<h2>2. Data and Preprocessing</h2>
+<ul>
+  <li><b>Dataset:</b> MNIST, 60,000 training and 10,000 test images of 28×28 pixels (784 features), 10 classes.</li>
+  <li><b>Split:</b> the 60,000 training images are shuffled with seed 42 and split into 50,000 train and 10,000 validation. Test is held out until the final evaluation.</li>
+  <li><b>Preprocessing:</b> pixels are scaled to [0,1], then centered and normalized per pixel: <span class="eq">x̂ = (x/255 − μ) / (σ + 1e−8)</span>. μ and σ are computed on the training set only and reused for validation and test to avoid information leakage.</li>
+</ul>
+
+<h2>3. Design Decisions</h2>
+<table>
+  <tr><th>Component</th><th>Choice</th><th>Reason</th></tr>
+  <tr><td>Architecture</td><td>784–128–64–10 (986 neurons, 109,386 parameters)</td><td>Good speed/accuracy balance; wider 784–256–128–10 was only slightly better and 2× slower</td></tr>
+  <tr><td>Activation</td><td>ReLU</td><td>Best validation accuracy; sigmoid vanishes, tanh saturates</td></tr>
+  <tr><td>Initialization</td><td>Xavier/Glorot</td><td>Best validation accuracy; zero init fails, small init shrinks activations</td></tr>
+  <tr><td>Loss</td><td>Softmax + cross-entropy + L2 (λ = 1e−3)</td><td>Clean gradient (p − onehot)/B; L2 reduces the generalization gap</td></tr>
+  <tr><td>Optimizer</td><td>Adam, lr 0.001, batch 128</td><td>Lowest validation loss and fast convergence; best lr in the sweep</td></tr>
+  <tr><td>Training</td><td>8 epochs on 50,000 images</td><td>Validation converges by epoch 8; train time ≈ 47 s on CPU</td></tr>
+  <tr><td>Baseline</td><td>Linear classifier, SGD lr 0.1, 3 epochs, batch 128</td><td>Required single-layer reference: <b>0.922 test accuracy</b></td></tr>
+</table>
+
+<h2>4. Forward Pass, Loss and Backpropagation</h2>
+<p>A linear layer computes <span class="eq">Z = XW + b</span>; an activation computes <span class="eq">X = f(Z)</span>. The network stacks Linear → ReLU → Linear → ReLU → Linear to produce logits. Softmax turns logits into probabilities and cross-entropy gives the loss:</p>
+<p style="text-align:center" class="eq">L = −(1/B) Σᵢ log p(i, yᵢ) + (λ/2) Σ W² &nbsp;&nbsp;→&nbsp;&nbsp; dZ = (P − onehot(y)) / B</p>
+<p>Backward starts with dZ and walks the layers in reverse. For a linear layer: <span class="eq">dX = dZ·Wᵀ</span>, <span class="eq">dW = Xᵀ·dZ + λW</span>, <span class="eq">db = Σ dZ</span>. For an activation: <span class="eq">dZ = dX ⊙ f′(Z)</span>. Each layer saves its forward input or mask for this step.</p>
+<p><b>Gradient verification.</b> Every weight and bias was checked with centered finite differences, <span class="eq">g<sub>num</sub> = (L(θ+ε) − L(θ−ε)) / 2ε</span>, ε = 1e−5, on a small network (10–8–3, 4 samples, λ = 0.01). Maximum relative error: ReLU 3.05e−08, Sigmoid 1.50e−08, Tanh 1.67e−09 — all far below 1e−6, so the analytical gradients are correct.</p>
+
+<h2>5. Experiments</h2>
+<p class="small">Controlled setup: one factor changes at a time; same seed, same network unless stated; 10,000 training images, 3 epochs, Adam lr 0.001, batch 128, L2 1e−4. Tables are from the saved CSVs in <code>experiments/results/</code>.</p>
+
+<div class="two">
+<div>
+<h3>5.1 Weight initialization</h3>
+<table>
+  <tr><th>Method</th><th>Val loss</th><th>Val acc</th></tr>
+  <tr><td>zero</td><td>2.3011</td><td>0.1148</td></tr>
+  <tr><td>small (0.01·N)</td><td>0.2525</td><td>0.9263</td></tr>
+  <tr><td><b>xavier</b></td><td>0.2526</td><td><b>0.9351</b></td></tr>
+  <tr><td>he</td><td>0.2640</td><td>0.9320</td></tr>
+</table>
+<p class="small">Zero init keeps all hidden units identical (symmetry never breaks), so no hidden weight learns. Small init shrinks the signal layer by layer. Xavier and He keep activation variance healthy.</p>
+</div>
+<div>
+<h3>5.2 Activation function</h3>
+<table>
+  <tr><th>Activation</th><th>Val loss</th><th>Val acc</th></tr>
+  <tr><td><b>relu</b></td><td>0.2526</td><td><b>0.9351</b></td></tr>
+  <tr><td>sigmoid</td><td>0.4464</td><td>0.8958</td></tr>
+  <tr><td>tanh</td><td>0.2775</td><td>0.9203</td></tr>
+</table>
+<p class="small">Sigmoid's derivative is at most 0.25, so gradients vanish through layers. Tanh is zero-centered and better, but still saturates. ReLU trains fastest and reaches the best accuracy.</p>
+</div>
+</div>
+
+<div class="two">
+<div>
+<h3>5.3 Optimizer</h3>
+<table>
+  <tr><th>Optimizer</th><th>Lr</th><th>Val loss</th><th>Val acc</th></tr>
+  <tr><td>sgd</td><td>0.05</td><td>0.3428</td><td>0.9109</td></tr>
+  <tr><td>momentum</td><td>0.05</td><td>0.3020</td><td>0.9315</td></tr>
+  <tr><td>nesterov</td><td>0.05</td><td>0.2947</td><td><b>0.9365</b></td></tr>
+  <tr><td><b>adam</b></td><td>0.001</td><td><b>0.2526</b></td><td>0.9351</td></tr>
+</table>
+<p class="small">Plain SGD is slowest. Momentum and Nesterov add velocity and learn faster. Adam gives the lowest validation loss and is least sensitive to the learning rate, so it is chosen.</p>
+</div>
+<div>
+<h3>5.4 L2 regularization (5 epochs)</h3>
+<table>
+  <tr><th>λ</th><th>Val loss</th><th>Val acc</th><th>Train−Val gap</th></tr>
+  <tr><td>0</td><td>0.2155</td><td>0.9400</td><td>0.0543</td></tr>
+  <tr><td>1e−4</td><td>0.2184</td><td>0.9405</td><td>0.0539</td></tr>
+  <tr><td><b>1e−3</b></td><td>0.3264</td><td><b>0.9416</b></td><td>0.0513</td></tr>
+  <tr><td>1e−2</td><td>0.5841</td><td>0.9406</td><td>0.0345</td></tr>
+</table>
+<p class="small">The loss column includes the L2 penalty, so it rises with λ. Stronger λ narrows the generalization gap; 1e−3 gives the best validation accuracy without hurting the fit.</p>
+</div>
+</div>
+
+<h3>5.5 Hyperparameter sweep (2 epochs)</h3>
+<table>
+  <tr><th>Setting changed</th><th>Values tried</th><th>Val accuracy</th><th>Finding</th></tr>
+  <tr><td>Learning rate</td><td>1e−4 / 1e−3 / 1e−2</td><td>0.7889 / <b>0.9282</b> / 0.9167</td><td>Too small is slow; too large is unstable</td></tr>
+  <tr><td>Batch size</td><td>32 / 128 / 512</td><td>0.9278 / <b>0.9282</b> / 0.8953</td><td>32 is slightly better but slower; 128 is the best trade-off</td></tr>
+  <tr><td>Network size</td><td>64 / 128–64 / 256–128</td><td>0.9178 / 0.9282 / <b>0.9361</b></td><td>Wider is more accurate but about 2× slower</td></tr>
+</table>
+
+<div class="two">
+<div><figure><img src="../visualizations/experiment_comparisons/init_comparison.png"><figcaption>Init comparison (val loss)</figcaption></figure></div>
+<div><figure><img src="../visualizations/experiment_comparisons/optimizer_comparison.png"><figcaption>Optimizer comparison (val loss)</figcaption></figure></div>
+</div>
+
+<h2>6. Final Model and Evaluation</h2>
+<p>The final model uses the chosen settings: 784–128–64–10, ReLU, Xavier, Adam (lr 0.001), batch 128, L2 1e−3, 8 epochs on all 50,000 training images. Validation accuracy rises from 0.9506 (epoch 1) to 0.9706 (epoch 8), while training accuracy reaches 0.9905 — a small gap, so the model is not strongly overfitting.</p>
+
+<table>
+  <tr><th>Model</th><th>Validation acc</th><th>Test loss</th><th>Test accuracy</th><th>Train time</th></tr>
+  <tr><td>Linear baseline</td><td>0.9160</td><td>—</td><td>0.9220</td><td>fast</td></tr>
+  <tr><td><b>ANN 784–128–64–10</b></td><td><b>0.9706</b></td><td><b>0.1099</b></td><td><b>0.9698</b></td><td>46.9 s</td></tr>
+</table>
+<p>The neural network improves on the baseline by about 4.8 percentage points. Per-class recall is between 0.955 (classes 5 and 8) and 0.992 (class 1); most errors are between digits that look alike.</p>
+
+<div class="two">
+<div><figure><img src="../visualizations/loss_curves/final_loss.png"><figcaption>Final model: train/val loss</figcaption></figure></div>
+<div><figure><img src="../visualizations/accuracy_curves/final_accuracy.png"><figcaption>Final model: train/val accuracy</figcaption></figure></div>
+</div>
+<figure><img src="../visualizations/confusion_matrices/final_test_cm.png" style="max-width:42%"><figcaption>Test confusion matrix (rows = true, columns = predicted)</figcaption></figure>
+
+<h2>7. SNN Comparison</h2>
+<p>We implement a small spiking network in <code>notebooks/10_ann_vs_snn_comparison.ipynb</code>: rate-coded Poisson spikes (T = 10 steps), a hidden LIF layer of 64 neurons, and a linear readout on spike counts. A LIF neuron models a parallel RC circuit with time constant τ = RC and decay β = exp(−Δt/τ) (τ = 2, Δt = 1 → β ≈ 0.6065). Each step: V[t] = β·V[t−1] + I[t]; if V ≥ θ (θ = 1) the neuron fires and V ← V − θ. Because the spike step function has zero derivative almost everywhere, standard backpropagation gives no learning. Training uses a surrogate gradient in backward, s′(V) ≈ 1/(1 + α|V − θ|)² with α = 2, and BPTT unrolled over the T steps.</p>
+
+<table>
+  <tr><th>Aspect</th><th>ANN (ours)</th><th>SNN (ours)</th></tr>
+  <tr><td>Input</td><td>Static pixels, 784 real values</td><td>Binary spikes over T steps (rate coded)</td></tr>
+  <tr><td>Neuron state</td><td>Stateless activation f(Wx+b)</td><td>Stateful membrane potential V with leak</td></tr>
+  <tr><td>Forward pass</td><td>One pass</td><td>Repeated over T time steps</td></tr>
+  <tr><td>Class score</td><td>Softmax probabilities</td><td>Spike counts over time</td></tr>
+  <tr><td>Training</td><td>Exact backprop, Adam</td><td>BPTT + surrogate gradient, SGD</td></tr>
+  <tr><td>Data / test accuracy</td><td>50,000 train, <b>0.9698</b> (10k test)</td><td>5,000 train, about <b>0.86</b> (1k test)</td></tr>
+</table>
+<p>The SNN learns from spikes with surrogate gradients even with 10× less data, no biases and plain SGD. The ANN is ahead here because the task is static, data is ample and its gradients are exact. SNNs are attractive where events are sparse and energy or latency matters, such as event cameras and neuromorphic hardware.</p>
+
+<h2>8. Conclusion</h2>
+<p>A full neural network pipeline was built from scratch with NumPy: preprocessing with train-only statistics, a linear baseline (0.922), a 109,386-parameter network (0.9698 test accuracy), an analytical backward pass verified numerically to about 1e−8, four optimizers, L2 regularization and controlled hyperparameter experiments. The main gains came from non-linear hidden layers with ReLU and Xavier initialization, trained with Adam on normalized data. A conceptual and working SNN comparison closes the project, showing how spike encoding, LIF dynamics, RC decay, surrogate gradients and BPTT connect to the ANN we built.</p>
+
+</body>
+</html>

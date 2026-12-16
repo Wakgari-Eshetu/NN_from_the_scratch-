@@ -1,0 +1,4 @@
+activation,train_loss,val_loss,val_acc,time_s
+relu,0.1051,0.2526,0.9351,9.7
+sigmoid,0.4036,0.4464,0.8958,6.7
+tanh,0.1584,0.2775,0.9203,7.1

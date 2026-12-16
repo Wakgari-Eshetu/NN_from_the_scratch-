@@ -14,7 +14,7 @@ class ReLU:
 
 class Sigmoid:
     def forward(self, X):
-        self.out = 1.0 / (1.0 + np.exp(-X))
+        self.out = 1.0 / (1.0 + np.exp(-np.clip(X, -500, 500)))
         return self.out
 
     def backward(self, dout):
