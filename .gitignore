@@ -10,9 +10,6 @@ __pycache__/
 # Jupyter
 .ipynb_checkpoints/
 
-# Tools
-.freebuff/
-
 # Local progress notes (not for GitHub)
 docs/progress_stages_1_4.md
 docs/progress_stages_5_to_7.md
